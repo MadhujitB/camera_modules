@@ -1,0 +1,9 @@
+{
+  "name": "camera-benchmark-harness",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/parse.test.mjs",
+    "env": "node env-check.mjs"
+  }
+}

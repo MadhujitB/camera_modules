@@ -1,0 +1,11 @@
+# IDE (root folder opened in Android Studio)
+.idea/
+*.iml
+
+# Benchmark output: raw runs, screenshots and pulled photos stay local
+benchmark/results/
+benchmark/node_modules/
+
+# OS
+.DS_Store
+Thumbs.db

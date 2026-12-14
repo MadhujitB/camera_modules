@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="true" />
+
+    <application
+        android:name=".BenchApp"
+        android:allowBackup="false"
+        android:label="AndroidCamera"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <!-- Lets the benchmark harness profile the release build via adb shell. -->
+        <profileable
+            android:enabled="true"
+            android:shell="true" />
+
+        <!-- Landing screen (not benchmarked). -->
+        <activity
+            android:name=".GalleryActivity"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Camera screen (benchmarked). Exported so the harness can launch it directly with am start. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".PhotoViewerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+    </application>
+</manifest>
