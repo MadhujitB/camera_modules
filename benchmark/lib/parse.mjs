@@ -38,6 +38,61 @@ export function parseBench(text) {
   return events;
 }
 
+/**
+ * Pairs shutter_tap and file_saved events by capture id, regardless of log order
+ * (they are logged from different threads). Returns:
+ *   captures: [{id, latency_ms, w, h, bytes, path}] sorted by id
+ *   missing:  ids that were tapped but never saved
+ *   orphans:  ids saved without a matching tap
+ */
+export function pairCaptures(events) {
+  const taps = new Map();
+  const saves = new Map();
+  for (const e of events) {
+    if (typeof e.id !== 'number') continue;
+    if (e.event === 'shutter_tap' && !taps.has(e.id)) taps.set(e.id, e);
+    if (e.event === 'file_saved' && !saves.has(e.id)) saves.set(e.id, e);
+  }
+  const captures = [];
+  const missing = [];
+  for (const [id, tap] of taps) {
+    const save = saves.get(id);
+    if (!save) {
+      missing.push(id);
+      continue;
+    }
+    captures.push({ id, latency_ms: save.t - tap.t, w: save.w, h: save.h, bytes: save.bytes, path: save.path });
+  }
+  const orphans = [...saves.keys()].filter((id) => !taps.has(id));
+  const byNum = (a, b) => a - b;
+  return {
+    captures: captures.sort((a, b) => a.id - b.id),
+    missing: missing.sort(byNum),
+    orphans: orphans.sort(byNum),
+  };
+}
+
+/** Centre of the first uiautomator node whose content-desc or text equals label, or null. */
+export function findNodeCenter(xml, label) {
+  for (const m of xml.matchAll(/<node\b[^>]*>/g)) {
+    const node = m[0];
+    const desc = /content-desc="([^"]*)"/.exec(node)?.[1];
+    const text = /\btext="([^"]*)"/.exec(node)?.[1];
+    if (desc !== label && text !== label) continue;
+    const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
+    if (!b) continue;
+    const [x1, y1, x2, y2] = b.slice(1).map(Number);
+    return { x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2) };
+  }
+  return null;
+}
+
+/** True when path is a benchmark photo inside the app's own folder (safe to delete). */
+export function isBenchPhotoPath(path, pkg) {
+  const dir = `/storage/emulated/0/Android/data/${pkg}/files/`;
+  return typeof path === 'string' && path.startsWith(dir) && /^bench_\d+\.jpg$/.test(path.slice(dir.length));
+}
+
 /** First event with the given name, or undefined. */
 export function firstEvent(events, name) {
   return events.find((e) => e.event === name);

@@ -50,7 +50,7 @@ Only the Camera screen is benchmarked. The harness launches it directly, skippin
 - Portrait locked, full-screen camera preview.
 - One circular shutter button, 72 dp diameter, bottom center, 48 dp above the bottom edge (above the navigation bar inset).
 - No other controls, overlays, text or animations. A permission prompt appears only on first install.
-- The harness taps the shutter at x = 50% of screen width, y = (screen height - system nav inset - 48 dp - 36 dp). Exact pixel position is computed per device by the harness and verified by the parity check.
+- The shutter has the accessibility label `Shutter` (Android `contentDescription`, Flutter `Semantics(label:)`, React Native `accessibilityLabel`). The harness finds it once per run with `uiautomator dump`, before any measurement starts, and taps its centre.
 
 ## 5. Locked capture configuration
 

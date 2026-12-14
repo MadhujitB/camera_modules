@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
                 setColor(Color.WHITE)
                 setStroke(dp(4), Color.LTGRAY)
             }
+            // The harness finds the shutter by this label (spec section 4.2).
+            contentDescription = "Shutter"
             setOnClickListener { takePhoto() }
         }
         val size = dp(72)
