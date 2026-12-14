@@ -6,14 +6,18 @@
 //   after the session: whether the process died, and why (dumpsys activity exit-info, incl. MemoryLimiter)
 //
 // Usage: node benchmark/sustained.mjs --app android [--runs 3] [--duration 300] [--interval 5]
-//          [--max-temp 34] [--cooldown 60] [--serial <s>] [--out <dir>] [--keep-photos]
+//          [--max-temp <C>] [--cooldown 60] [--serial <s>] [--out <dir>] [--keep-photos]
+// --max-temp defaults to the phone's limit in lib/device.mjs. The run summary CSV is rewritten
+// after every run, so an interrupted session keeps finished runs.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APPS } from './apps.mjs';
 import { shell } from './lib/adb.mjs';
-import { clearLog, connect, ensureAwake, locate, sleep, tap, waitForCool } from './lib/device.mjs';
+import {
+  clearLog, connect, ensureAwake, locate, maxStartTemp, sleep, tap, waitForCool,
+} from './lib/device.mjs';
 import { openBenchStream } from './lib/logstream.mjs';
 import {
   cpuPercent, isBenchPhotoPath, pairCaptures, parseExitInfo, parseMeminfoPss, parseSampleLine, parseThermal,
@@ -31,12 +35,13 @@ if (!app) throw new Error(`Unknown app "${appKey}". Use one of: ${Object.keys(AP
 const runs = Number(arg('runs', 3));
 const durationS = Number(arg('duration', 300));
 const intervalS = Number(arg('interval', 5));
-const maxTemp = Number(arg('max-temp', 34));
+
 const cooldownS = Number(arg('cooldown', 60));
 const keepPhotos = process.argv.includes('--keep-photos');
 const outDir = arg('out', path.join(here, 'results'));
 
 const dev = connect(arg('serial'));
+const maxTemp = maxStartTemp(dev, arg('max-temp'));
 const sh = (c) => shell(dev.adbPath, dev.serial, c).out;
 const clkTck = Number(sh('getconf CLK_TCK')) || 100;
 const cores = Number(sh('nproc')) || 1;
@@ -187,6 +192,7 @@ for (let run = 1; run <= runs; run++) {
     memory_limiter: exit ? /MemoryLimiter/i.test(exit.description) : false,
   };
   summaries.push(row);
+  writeCsv(path.join(outDir, `${base}_runs.csv`), Object.keys(summaries[0]), summaries);
   console.log(`  run ${run}:`, JSON.stringify(row));
 
   if (!keepPhotos) {
@@ -196,7 +202,6 @@ for (let run = 1; run <= runs; run++) {
   if (run < runs) await sleep(cooldownS * 1000);
 }
 
-writeCsv(path.join(outDir, `${base}_runs.csv`), Object.keys(summaries[0]), summaries);
 console.log(`\nWrote ${path.join(outDir, base)}_runs.csv and per-run _1s/_5s series`);
 if (summaries.some((r) => r.powered)) {
   console.log('Note: phone was charging; charge_used_uah left blank and temperatures include charging heat.');

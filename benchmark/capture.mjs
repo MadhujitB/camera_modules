@@ -4,13 +4,16 @@
 // then N captures with a fixed gap. Latency = file_saved.t - shutter_tap.t.
 //
 // Usage: node benchmark/capture.mjs --app android [--captures 50] [--runs 3] [--gap 2]
-//          [--cooldown 30] [--serial <s>] [--out <dir>] [--keep-photos]
-import { mkdirSync, writeFileSync } from 'node:fs';
+//          [--cooldown 30] [--max-temp <C>] [--serial <s>] [--out <dir>] [--keep-photos]
+// Results are appended after every run, so an interrupted scenario keeps finished runs.
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APPS } from './apps.mjs';
 import { shell } from './lib/adb.mjs';
-import { clearLog, connect, ensureAwake, locate, sleep, tap, waitForCool } from './lib/device.mjs';
+import {
+  clearLog, connect, csvWriter, ensureAwake, locate, maxStartTemp, sleep, tap, thermalStatus, waitForCool,
+} from './lib/device.mjs';
 import { openBenchStream } from './lib/logstream.mjs';
 import { isBenchPhotoPath, pairCaptures } from './lib/parse.mjs';
 import { summarize } from './lib/stats.mjs';
@@ -33,13 +36,24 @@ const keepPhotos = flag('keep-photos');
 const SAVE_TIMEOUT_MS = 15000;
 
 const dev = connect(arg('serial'));
-console.log(`Capture: app=${appKey} device=${dev.model} (${dev.serial}) runs=${runs} captures=${captures} gap=${gapS}s`);
+const maxTemp = maxStartTemp(dev, arg('max-temp'));
+console.log(
+  `Capture: app=${appKey} device=${dev.model} (${dev.serial}) runs=${runs} captures=${captures} gap=${gapS}s max-temp=${maxTemp}C`,
+);
+
+const outDir = arg('out', path.join(here, 'results'));
+mkdirSync(outDir, { recursive: true });
+const base = `capture_${appKey}_${dev.model}`;
+const writeCapture = csvWriter(path.join(outDir, `${base}.csv`), ['run', 'id', 'warmup', 'latency_ms', 'w', 'h', 'bytes']);
+const writeRunInfo = csvWriter(path.join(outDir, `${base}_runs.csv`), [
+  'run', 'startTempC', 'batteryPct', 'coolTimedOut', 'thermalStart', 'thermalEnd', 'errors', 'missing', 'orphans',
+]);
 
 const rows = [];
-const runInfo = [];
 
 for (let run = 1; run <= runs; run++) {
-  const cool = await waitForCool(dev);
+  const cool = await waitForCool(dev, maxTemp);
+  const thermalStart = thermalStatus(dev);
   await ensureAwake(dev);
   shell(dev.adbPath, dev.serial, `am force-stop ${app.pkg}`);
   await sleep(1000);
@@ -88,16 +102,23 @@ for (let run = 1; run <= runs; run++) {
   stream.close();
 
   const { captures: paired, missing, orphans } = pairCaptures(stream.events);
+  // Read after the captures, so it is not part of any measured interval.
+  const thermalEnd = thermalStatus(dev);
   const warmupId = paired[0]?.id;
   for (const c of paired) {
-    rows.push({ run, ...c, warmup: c.id === warmupId });
+    const row = { run, ...c, warmup: c.id === warmupId };
+    rows.push(row);
+    writeCapture(row);
   }
   const measured = paired.filter((c) => c.id !== warmupId).map((c) => c.latency_ms);
   const s = summarize(measured);
-  runInfo.push({ run, startTempC: cool.tempC, batteryPct: cool.levelPct, errors, missing: missing.length, orphans: orphans.length });
+  writeRunInfo({
+    run, startTempC: cool.tempC, batteryPct: cool.levelPct, coolTimedOut: cool.timedOut,
+    thermalStart, thermalEnd, errors, missing: missing.length, orphans: orphans.length,
+  });
   console.log(
     `  run ${run}: n=${s.n} median=${s.median} p95=${s.p95.toFixed(1)} min=${s.min} max=${s.max} ` +
-      `errors=${errors} start=${cool.tempC} C battery=${cool.levelPct}%`,
+      `errors=${errors} start=${cool.tempC} C battery=${cool.levelPct}% thermal=${thermalStart}->${thermalEnd}`,
   );
 
   shell(dev.adbPath, dev.serial, `am force-stop ${app.pkg}`);
@@ -113,21 +134,7 @@ for (let run = 1; run <= runs; run++) {
   if (run < runs) await sleep(cooldownS * 1000);
 }
 
-// ---- Output ----
-const outDir = arg('out', path.join(here, 'results'));
-mkdirSync(outDir, { recursive: true });
-const base = `capture_${appKey}_${dev.model}`;
-const cols = ['run', 'id', 'warmup', 'latency_ms', 'w', 'h', 'bytes'];
-writeFileSync(
-  path.join(outDir, `${base}.csv`),
-  [cols.join(','), ...rows.map((r) => cols.map((c) => r[c] ?? '').join(','))].join('\n') + '\n',
-);
-const infoCols = ['run', 'startTempC', 'batteryPct', 'errors', 'missing', 'orphans'];
-writeFileSync(
-  path.join(outDir, `${base}_runs.csv`),
-  [infoCols.join(','), ...runInfo.map((r) => infoCols.map((c) => r[c]).join(','))].join('\n') + '\n',
-);
-
+// ---- Summary ----
 const all = rows.filter((r) => !r.warmup).map((r) => r.latency_ms);
 const s = summarize(all);
 const sizes = [...new Set(rows.map((r) => `${r.w}x${r.h}`))];

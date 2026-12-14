@@ -1,6 +1,34 @@
 // Device helpers shared by the scenario scripts.
 import { adb, findAdb, getprop, listDevices, shell } from './adb.mjs';
-import { findNodeCenter } from './parse.mjs';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { findNodeCenter, parseThermal } from './parse.mjs';
+
+/**
+ * Start-temperature limit per phone model (docs/BENCHMARK_SPEC.md section 10).
+ * The same limit applies to all three apps on a phone, so comparisons on that phone stay fair.
+ */
+const MAX_START_TEMP_C = { Pixel8: 37 };
+export const DEFAULT_MAX_START_TEMP_C = 34;
+
+export function maxStartTemp(dev, override) {
+  const v = Number(override);
+  if (override !== undefined && Number.isFinite(v)) return v;
+  return MAX_START_TEMP_C[dev.model] ?? DEFAULT_MAX_START_TEMP_C;
+}
+
+/** Android thermal status (0 none ... 6 shutdown), read outside the measured window. */
+export function thermalStatus(dev) {
+  return parseThermal(shell(dev.adbPath, dev.serial, 'dumpsys thermalservice').out).status;
+}
+
+/**
+ * CSV writer that appends one row at a time, so an interrupted scenario keeps the runs it finished.
+ * Starts a fresh file (header only) when created.
+ */
+export function csvWriter(file, cols) {
+  writeFileSync(file, cols.join(',') + '\n');
+  return (row) => appendFileSync(file, cols.map((c) => row[c] ?? '').join(',') + '\n');
+}
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -26,7 +54,7 @@ export function battery(dev) {
 }
 
 /** Waits until battery temperature is at or below maxC (spec section 10). */
-export async function waitForCool(dev, maxC = 34, maxWaitS = 600) {
+export async function waitForCool(dev, maxC = DEFAULT_MAX_START_TEMP_C, maxWaitS = 600) {
   const start = Date.now();
   for (;;) {
     const b = battery(dev);

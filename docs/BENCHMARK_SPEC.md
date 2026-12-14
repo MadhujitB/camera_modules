@@ -128,7 +128,15 @@ Checked or applied by the harness before each scenario:
 - Airplane mode on, Wi-Fi on only for wireless adb during Sustained runs.
 - Screen brightness fixed (manual, 50%), auto-brightness off, screen timeout 30 min.
 - Battery saver off, Do Not Disturb on, auto-rotate off.
-- Battery level 40-90%, battery temperature at or below 34 C at start of each run, otherwise wait (up to 10 min, then the run starts and its start temperature is recorded). Raised from 32 C: at about 30 C room temperature the M21 could not cool below 32 C while on USB.
+- Battery level 40-90%. Battery temperature at or below the phone's start limit at the start of each run, otherwise wait (up to 10 min, then the run starts and is flagged `cool_timed_out`):
+
+  | Phone | Start limit | Why |
+  |---|---|---|
+  | Galaxy M21 | 34 C | Could not cool below 32 C on USB at about 30 C room temperature |
+  | Pixel 8 | 37 C | Rose from 32.7 C to 36 C over 25 cold starts and did not drop below 34 C |
+
+  The same limit applies to all three apps on a phone, so comparisons on that phone stay fair. Limits are in `benchmark/lib/device.mjs` and can be overridden with `--max-temp`.
+- Android thermal status (`dumpsys thermalservice`, 0 = none) is recorded for every run, outside the measured interval. Runs with status above 0 are flagged in the report, not silently counted.
 - No other user apps running (all recent apps cleared).
 - Sustained runs use wireless adb with no USB charging.
 - First install of each app is launched once manually to grant the camera permission, then force-stopped.
