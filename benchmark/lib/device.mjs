@@ -26,7 +26,7 @@ export function battery(dev) {
 }
 
 /** Waits until battery temperature is at or below maxC (spec section 10). */
-export async function waitForCool(dev, maxC = 32, maxWaitS = 600) {
+export async function waitForCool(dev, maxC = 34, maxWaitS = 600) {
   const start = Date.now();
   for (;;) {
     const b = battery(dev);

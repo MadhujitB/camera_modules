@@ -128,7 +128,7 @@ Checked or applied by the harness before each scenario:
 - Airplane mode on, Wi-Fi on only for wireless adb during Sustained runs.
 - Screen brightness fixed (manual, 50%), auto-brightness off, screen timeout 30 min.
 - Battery saver off, Do Not Disturb on, auto-rotate off.
-- Battery level 40-90%, battery temperature below 32 C at start of each run, otherwise wait.
+- Battery level 40-90%, battery temperature at or below 34 C at start of each run, otherwise wait (up to 10 min, then the run starts and its start temperature is recorded). Raised from 32 C: at about 30 C room temperature the M21 could not cool below 32 C while on USB.
 - No other user apps running (all recent apps cleared).
 - Sustained runs use wireless adb with no USB charging.
 - First install of each app is launched once manually to grant the camera permission, then force-stopped.

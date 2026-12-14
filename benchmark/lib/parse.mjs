@@ -93,6 +93,75 @@ export function isBenchPhotoPath(path, pkg) {
   return typeof path === 'string' && path.startsWith(dir) && /^bench_\d+\.jpg$/.test(path.slice(dir.length));
 }
 
+/**
+ * One line from the on-device sampler loop (see sustained.mjs):
+ *   "S <uptime_s> <utime_ticks> <stime_ticks> <bat_temp_tenths_c> <charge_counter_uah>"
+ *   "S <uptime_s> DEAD"  when the process no longer exists.
+ */
+export function parseSampleLine(line) {
+  const p = line.trim().split(/\s+/);
+  if (p[0] !== 'S' || p.length < 3) return null;
+  const uptime = Number(p[1]);
+  if (!Number.isFinite(uptime)) return null;
+  if (p[2] === 'DEAD') return { uptime, dead: true };
+  const [utime, stime, temp, charge] = p.slice(2, 6).map(Number);
+  if (![utime, stime].every(Number.isFinite)) return null;
+  return {
+    uptime,
+    dead: false,
+    cpuTicks: utime + stime,
+    batTempC: Number.isFinite(temp) ? temp / 10 : NaN,
+    chargeUah: Number.isFinite(charge) ? charge : NaN,
+  };
+}
+
+/** Process CPU % (100 = one full core) between two samples. */
+export function cpuPercent(prev, cur, clkTck = 100) {
+  const dt = cur.uptime - prev.uptime;
+  if (!(dt > 0) || prev.dead || cur.dead) return NaN;
+  return ((cur.cpuTicks - prev.cpuTicks) / clkTck / dt) * 100;
+}
+
+/** TOTAL PSS in KB from `dumpsys meminfo <pkg>`, or NaN. */
+export function parseMeminfoPss(text) {
+  const m = /TOTAL PSS:\s*(\d+)/.exec(text) ?? /^\s*TOTAL:?\s+(\d+)/m.exec(text);
+  return m ? Number(m[1]) : NaN;
+}
+
+/**
+ * Thermal status and hottest CPU / skin sensor from `dumpsys thermalservice`.
+ * Only the "Cached temperatures" block is read (HAL temperature types: 0 CPU, 3 SKIN).
+ * Samsung reports the SoC as type 0 "AP".
+ */
+export function parseThermal(text) {
+  const status = Number(/Thermal Status:\s*(\d+)/.exec(text)?.[1]);
+  const cached = text.split(/Cached temperatures:/)[1]?.split(/\n\S/)[0] ?? '';
+  let cpu = NaN;
+  let skin = NaN;
+  for (const m of cached.matchAll(/mValue=([\d.]+), mType=(\d+)/g)) {
+    const v = Number(m[1]);
+    const type = Number(m[2]);
+    if (type === 0 && !(v <= cpu)) cpu = v;
+    if (type === 3 && !(v <= skin)) skin = v;
+  }
+  return { status: Number.isFinite(status) ? status : NaN, cpuC: cpu, skinC: skin };
+}
+
+/** Entries from `dumpsys activity exit-info <pkg>`: [{timestamp, pid, reason, description}]. */
+export function parseExitInfo(text) {
+  const out = [];
+  for (const block of text.split(/ApplicationExitInfo #\d+:/).slice(1)) {
+    const field = (k) => new RegExp(`^\\s*${k}=(.*)$`, 'm').exec(block)?.[1]?.trim() ?? '';
+    out.push({
+      timestamp: field('timestamp'),
+      pid: Number(field('pid')),
+      reason: field('reason'),
+      description: field('description'),
+    });
+  }
+  return out;
+}
+
 /** First event with the given name, or undefined. */
 export function firstEvent(events, name) {
   return events.find((e) => e.event === name);

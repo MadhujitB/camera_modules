@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  findNodeCenter, firstEvent, isBenchPhotoPath, pairCaptures, parseAmStart, parseBench,
+  cpuPercent, findNodeCenter, firstEvent, isBenchPhotoPath, pairCaptures, parseAmStart, parseBench,
+  parseExitInfo, parseMeminfoPss, parseSampleLine, parseThermal,
 } from '../lib/parse.mjs';
 import { median, percentile, stdDev, summarize } from '../lib/stats.mjs';
 
@@ -100,6 +101,65 @@ test('pairCaptures keeps the first event when an id is duplicated', () => {
     { event: 'file_saved', t: 600, id: 1 },
   ]);
   assert.equal(r.captures[0].latency_ms, 500);
+});
+
+test('parseSampleLine reads live and dead samples', () => {
+  assert.deepEqual(parseSampleLine('S 2334763.52 180 110 320 3752700'), {
+    uptime: 2334763.52, dead: false, cpuTicks: 290, batTempC: 32, chargeUah: 3752700,
+  });
+  assert.deepEqual(parseSampleLine('S 2334764.60 DEAD'), { uptime: 2334764.6, dead: true });
+  assert.equal(parseSampleLine('garbage'), null);
+  assert.equal(parseSampleLine('S x 1 2'), null);
+});
+
+test('cpuPercent is percent of one core over the sample gap', () => {
+  const a = { uptime: 100, cpuTicks: 1000, dead: false };
+  const b = { uptime: 102, cpuTicks: 1150, dead: false };
+  assert.equal(cpuPercent(a, b, 100), 75); // 1.5 CPU-seconds in 2 s
+  assert.ok(Number.isNaN(cpuPercent(a, { uptime: 103, dead: true }, 100)));
+  assert.ok(Number.isNaN(cpuPercent(a, a, 100)));
+});
+
+test('parseMeminfoPss reads TOTAL PSS', () => {
+  assert.equal(parseMeminfoPss('        TOTAL PSS:    48065            TOTAL RSS:   103251'), 48065);
+  assert.ok(Number.isNaN(parseMeminfoPss('No process found for: x')));
+});
+
+const THERMAL = `Thermal Status: 1
+Cached temperatures:
+\tTemperature{mValue=43.3, mType=0, mName=AP, mStatus=0}
+\tTemperature{mValue=45.1, mType=0, mName=CPU1, mStatus=0}
+\tTemperature{mValue=32.0, mType=2, mName=BAT, mStatus=0}
+\tTemperature{mValue=36.5, mType=3, mName=SKIN, mStatus=0}
+HAL Ready: true
+Current temperatures from HAL:
+\tTemperature{mValue=99.0, mType=0, mName=AP, mStatus=0}`;
+
+test('parseThermal takes status and hottest CPU/skin from the cached block only', () => {
+  assert.deepEqual(parseThermal(THERMAL), { status: 1, cpuC: 45.1, skinC: 36.5 });
+  const none = parseThermal('nothing');
+  assert.ok(Number.isNaN(none.status) && Number.isNaN(none.cpuC) && Number.isNaN(none.skinC));
+});
+
+test('parseExitInfo reads entries including MemoryLimiter descriptions', () => {
+  const text = `    Historical Process Exit for uid=10026
+        ApplicationExitInfo #0:
+          timestamp=2026-12-14 16:16:19.960
+          pid=28657
+          reason=10 (USER REQUESTED)
+          description=stop com.rd.cameramodules.android due to from pid 633
+        ApplicationExitInfo #1:
+          timestamp=2026-12-14 15:00:00.000
+          pid=111
+          reason=3 (LOW MEMORY)
+          description=MemoryLimiter: exceeded limit`;
+  const e = parseExitInfo(text);
+  assert.equal(e.length, 2);
+  assert.deepEqual(e[0], {
+    timestamp: '2026-12-14 16:16:19.960', pid: 28657, reason: '10 (USER REQUESTED)',
+    description: 'stop com.rd.cameramodules.android due to from pid 633',
+  });
+  assert.match(e[1].description, /MemoryLimiter/);
 });
 
 const UI_XML = `<hierarchy><node index="0" text="" content-desc="" bounds="[0,0][1080,2340]">
