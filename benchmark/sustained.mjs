@@ -117,6 +117,7 @@ for (let run = 1; run <= runs; run++) {
   await sleep(1500); // first sample in place before t=0
   const t0 = Date.now();
   const slow = [];
+  let leftForegroundAt = null;
   const steps = Math.floor(durationS / intervalS);
   for (let k = 0; k < steps; k++) {
     await sleep(Math.max(0, t0 + k * intervalS * 1000 - Date.now()));
@@ -125,7 +126,17 @@ for (let run = 1; run <= runs; run++) {
     const tSlow = (Date.now() - t0) / 1000;
     const pss = parseMeminfoPss(sh(`dumpsys meminfo ${app.pkg}`));
     const th = parseThermal(sh('dumpsys thermalservice'));
-    slow.push({ t_s: fmt(tSlow), pss_kb: pss, thermal_status: th.status, cpu_temp_c: th.cpuC, skin_temp_c: th.skinC });
+    // A notification, gesture or touch can send the camera screen to the background.
+    const focus = sh('dumpsys window | grep mCurrentFocus');
+    const foreground = focus.includes(`${app.pkg}/`);
+    if (!foreground && leftForegroundAt === null) {
+      leftForegroundAt = tSlow;
+      console.log(`  run ${run}: camera screen left the foreground at ${fmt(tSlow)} s (${focus.trim()})`);
+    }
+    slow.push({
+      t_s: fmt(tSlow), pss_kb: pss, thermal_status: th.status, cpu_temp_c: th.cpuC, skin_temp_c: th.skinC,
+      foreground,
+    });
   }
   await sleep(Math.max(0, t0 + durationS * 1000 - Date.now()));
   await sleep(1500); // let the last save land
@@ -156,7 +167,7 @@ for (let run = 1; run <= runs; run++) {
   }
   const inSession = fast.filter((r) => r.t_s >= 0 && r.t_s <= durationS);
   writeCsv(path.join(outDir, `${base}_r${run}_1s.csv`), ['t_s', 'cpu_pct', 'bat_temp_c', 'charge_uah', 'dead'], inSession);
-  writeCsv(path.join(outDir, `${base}_r${run}_5s.csv`), ['t_s', 'pss_kb', 'thermal_status', 'cpu_temp_c', 'skin_temp_c'], slow);
+  writeCsv(path.join(outDir, `${base}_r${run}_5s.csv`), ['t_s', 'pss_kb', 'thermal_status', 'cpu_temp_c', 'skin_temp_c', 'foreground'], slow);
 
   // ---- Summary ----
   const { captures, missing } = pairCaptures(stream.events);
@@ -190,6 +201,9 @@ for (let run = 1; run <= runs; run++) {
     alive_at_end: alive,
     exit_reason: exit ? exit.reason : '',
     memory_limiter: exit ? /MemoryLimiter/i.test(exit.description) : false,
+    left_foreground_at_s: leftForegroundAt === null ? '' : fmt(leftForegroundAt),
+    // Valid only if the camera screen stayed in front, the app survived and every capture saved.
+    valid: leftForegroundAt === null && alive && captures.length === steps && missing.length === 0,
   };
   summaries.push(row);
   writeCsv(path.join(outDir, `${base}_runs.csv`), Object.keys(summaries[0]), summaries);
