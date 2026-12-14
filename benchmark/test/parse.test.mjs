@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  cpuPercent, findNodeCenter, firstEvent, isBenchPhotoPath, pairCaptures, parseAmStart, parseBench,
-  parseExitInfo, parseMeminfoPss, parseSampleLine, parseThermal,
+  cpuPercent, findNodeCenter, firstEvent, histogramPercentile, isBenchPhotoPath, pairCaptures, parseAmStart,
+  parseBench, parseExitInfo, parseHistogram, parseLayerTimeStats, parseMeminfoPss, parseSampleLine, parseThermal,
 } from '../lib/parse.mjs';
 import { median, percentile, stdDev, summarize } from '../lib/stats.mjs';
 
@@ -160,6 +160,70 @@ test('parseExitInfo reads entries including MemoryLimiter descriptions', () => {
     description: 'stop com.rd.cameramodules.android due to from pid 633',
   });
   assert.match(e[1].description, /MemoryLimiter/);
+});
+
+// Trimmed from a Pixel 8 dump while the display switched between 60 and 30 Hz.
+const TIMESTATS = `SurfaceFlinger TimeStats:
+totalFrames = 296
+displayRefreshRate = 60 fps
+renderRate = 60 fps
+uid = 10174
+layerName = 46604f8 SurfaceView[com.rd.cameramodules.android/com.rd.cameramodules.android.MainActivity](BLAST)#11836
+packageName = 
+totalFrames = 164
+droppedFrames = 0
+averageFPS = 30.643
+present2present histogram is as below:
+16ms=29 17ms=3 32ms=2 33ms=103 50ms=25 54ms=1 70ms=1
+latch2present histogram is as below:
+8ms=29 9ms=128 10ms=7
+
+displayRefreshRate = 30 fps
+renderRate = 30 fps
+uid = 10174
+layerName = 46604f8 SurfaceView[com.rd.cameramodules.android/com.rd.cameramodules.android.MainActivity](BLAST)#11836
+totalFrames = 116
+droppedFrames = 21
+averageFPS = 25.256
+present2present histogram is as below:
+16ms=1 33ms=93 34ms=1 66ms=3 70ms=17 86ms=1
+
+displayRefreshRate = 60 fps
+layerName = 1234 com.android.systemui/StatusBar#5
+totalFrames = 999
+droppedFrames = 9
+averageFPS = 60.0
+present2present histogram is as below:
+16ms=999`;
+
+test('parseHistogram and histogramPercentile', () => {
+  const h = parseHistogram('0ms=0 16ms=2 33ms=6 50ms=2');
+  assert.deepEqual(h, [{ ms: 0, count: 0 }, { ms: 16, count: 2 }, { ms: 33, count: 6 }, { ms: 50, count: 2 }]);
+  assert.equal(histogramPercentile(h, 50), 33);
+  assert.equal(histogramPercentile(h, 95), 50);
+  assert.equal(histogramPercentile(h, 10), 16);
+  assert.ok(Number.isNaN(histogramPercentile(parseHistogram('0ms=0'), 50)));
+});
+
+test('parseLayerTimeStats merges one layer across refresh-rate sections and ignores other apps', () => {
+  const layers = parseLayerTimeStats(TIMESTATS, 'com.rd.cameramodules.android');
+  assert.equal(layers.length, 1);
+  const l = layers[0];
+  assert.match(l.name, /^46604f8 SurfaceView\[com\.rd\.cameramodules\.android\//);
+  assert.ok(!l.name.endsWith('#11836'));
+  assert.equal(l.totalFrames, 280);
+  assert.equal(l.droppedFrames, 21);
+  assert.ok(Math.abs(l.fps - (30.643 * 164 + 25.256 * 116) / 280) < 1e-9);
+  assert.deepEqual(l.refreshRates, [60, 30]);
+  // Histograms are added bucket by bucket; latch2present is not mixed in.
+  assert.equal(l.presentToPresent.find((b) => b.ms === 33).count, 196);
+  assert.equal(l.presentToPresent.find((b) => b.ms === 16).count, 30);
+  assert.equal(l.presentToPresent.find((b) => b.ms === 9), undefined);
+});
+
+test('parseLayerTimeStats returns nothing when the app has no layers', () => {
+  assert.deepEqual(parseLayerTimeStats(TIMESTATS, 'com.example.none'), []);
+  assert.deepEqual(parseLayerTimeStats('', 'x'), []);
 });
 
 const UI_XML = `<hierarchy><node index="0" text="" content-desc="" bounds="[0,0][1080,2340]">

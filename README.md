@@ -26,7 +26,7 @@ Only the camera screen is measured. The benchmark launches it directly.
 | Startup | Cold and warm start: launch to camera preview streaming |
 | Capture | Shutter tap to JPEG saved |
 | Sustained (5 min, a photo every 5 s) | App CPU, memory (PSS), battery temperature, thermal status, battery drain, app kills (including Android 17 `MemoryLimiter`) |
-| Preview | Frame rate and dropped frames (not measured yet) |
+| Preview (30 s, no photos) | Frame rate, dropped frames, frame gaps, from SurfaceFlinger per-layer stats (`benchmark/preview.mjs`) |
 
 Each app logs `BENCH` events to logcat (`app_start`, `activity_start`, `preview_ready`, `shutter_tap`, `file_saved`), and the harness reads them together with `adb` data.
 
@@ -49,6 +49,8 @@ Release build. Medians, with p95 in brackets.
 | App CPU, sustained session (3 runs) | about 16% of one core | 12.6-15.8% of one core |
 | Memory (PSS) peak, sustained session | about 50 MB | about 62 MB |
 | Throttling or app kills | None | None |
+| Preview frame rate (3 x 30 s, display at 60 Hz) | not measured yet | 30.1 fps |
+| Preview frames dropped | not measured yet | 1.07% (29 of 2705) |
 
 Notes:
 - Pixel 8 capture has 147 photos, not 150: three taps in a row did not reach the app, probably because of a notification banner.

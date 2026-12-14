@@ -162,6 +162,83 @@ export function parseExitInfo(text) {
   return out;
 }
 
+/** "0ms=0 1ms=2 ... 1000ms=0" -> [{ms, count}] (bucket lower bounds). */
+export function parseHistogram(line) {
+  const out = [];
+  for (const m of (line ?? '').matchAll(/(\d+)ms=(\d+)/g)) out.push({ ms: Number(m[1]), count: Number(m[2]) });
+  return out;
+}
+
+/** Percentile of a bucketed histogram, using bucket lower bounds. NaN when empty. */
+export function histogramPercentile(hist, p) {
+  const total = hist.reduce((a, b) => a + b.count, 0);
+  if (!total) return NaN;
+  const target = (p / 100) * total;
+  let seen = 0;
+  for (const b of hist) {
+    seen += b.count;
+    if (seen >= target && b.count > 0) return b.ms;
+  }
+  return hist.at(-1).ms;
+}
+
+/**
+ * Per-layer results from `dumpsys SurfaceFlinger --timestats -dump`, keeping only layers whose
+ * name contains pkg. SurfaceFlinger writes one section per layer per display refresh rate, so
+ * sections for the same layer are merged: frames and drops summed, FPS weighted by frames,
+ * present-to-present histograms added together.
+ * Returns [{name, totalFrames, droppedFrames, fps, presentToPresent: [{ms, count}], refreshRates}]
+ * sorted by totalFrames, highest first.
+ */
+export function parseLayerTimeStats(text, pkg) {
+  const layers = new Map();
+  const lines = text.split(/\r?\n/);
+  let refresh = null;
+  let cur = null;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i].trim();
+    let m;
+    if ((m = /^displayRefreshRate = (\d+) fps/.exec(l))) {
+      refresh = Number(m[1]);
+      cur = null;
+    } else if ((m = /^layerName = (.*)$/.exec(l))) {
+      // Drop the "#<id>" suffix so the same layer matches across sections.
+      const name = m[1].replace(/#\d+$/, '').trim();
+      if (!name.includes(pkg)) {
+        cur = null;
+        continue;
+      }
+      cur = layers.get(name);
+      if (!cur) {
+        cur = { name, totalFrames: 0, droppedFrames: 0, fpsWeighted: 0, presentToPresent: [], refreshRates: [] };
+        layers.set(name, cur);
+      }
+      cur.section = { frames: 0 };
+      if (refresh !== null && !cur.refreshRates.includes(refresh)) cur.refreshRates.push(refresh);
+    } else if (cur && (m = /^totalFrames = (\d+)/.exec(l))) {
+      cur.section.frames = Number(m[1]);
+      cur.totalFrames += cur.section.frames;
+    } else if (cur && (m = /^droppedFrames = (\d+)/.exec(l))) {
+      cur.droppedFrames += Number(m[1]);
+    } else if (cur && (m = /^averageFPS = ([\d.]+)/.exec(l))) {
+      cur.fpsWeighted += Number(m[1]) * cur.section.frames;
+    } else if (cur && /^present2present histogram/.test(l)) {
+      for (const b of parseHistogram(lines[i + 1])) {
+        const existing = cur.presentToPresent.find((x) => x.ms === b.ms);
+        if (existing) existing.count += b.count;
+        else cur.presentToPresent.push({ ...b });
+      }
+    }
+  }
+  return [...layers.values()]
+    .map(({ fpsWeighted, section, ...rest }) => ({
+      ...rest,
+      fps: rest.totalFrames ? fpsWeighted / rest.totalFrames : NaN,
+      presentToPresent: rest.presentToPresent.sort((a, b) => a.ms - b.ms),
+    }))
+    .sort((a, b) => b.totalFrames - a.totalFrames);
+}
+
 /** First event with the given name, or undefined. */
 export function firstEvent(events, name) {
   return events.find((e) => e.event === name);

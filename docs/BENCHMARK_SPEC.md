@@ -114,12 +114,20 @@ Reported statistics: median, p95, standard deviation, min, max, sample count.
 |---|---|---|
 | Startup | `am start -W` TotalTime, time to `preview_ready` | adb, BENCH |
 | Capture | `file_saved.t - shutter_tap.t` per capture | BENCH |
-| Preview | FPS, dropped frames | Method chosen in Task 10 |
+| Preview | FPS, dropped frames, frame gaps (median, p95, % even, skips) | SurfaceFlinger per-layer TimeStats (`dumpsys SurfaceFlinger --timestats`) for the app layer that presents the most frames, 30 s with no captures, display refresh fixed at 60 Hz (`benchmark/preview.mjs`) |
 | Memory | PSS over time, peak PSS | `dumpsys meminfo` |
 | CPU | Process CPU % over time | `/proc/<pid>/stat` |
 | Thermal | Battery temp, thermal status | `dumpsys battery`, `dumpsys thermalservice` |
 | Battery | Charge counter delta | `dumpsys batterystats`, indicative only |
 | Stability | `MemoryLimiter` and crash exit reasons | `ApplicationExitInfo` (`dumpsys activity exit-info`) |
+
+### 9.1 Preview measurement notes
+
+- `dumpsys gfxinfo` is not used: it counts only the app's own UI drawing and reported 0 frames while the native camera preview was streaming.
+- `dumpsys SurfaceFlinger --latency <layer>` is not used: on Android 17 it returned only the refresh period, no frame timestamps.
+- The display refresh rate is fixed at 60 Hz during the test and restored afterwards. With the Pixel 8 default, the display switched between 30 and 60 Hz while the preview was running, and the switches dropped preview frames (21 of 137 in one 10 s sample), which measures the phone's display policy, not the app.
+- Gap buckets for a ~30 fps camera on a 60 Hz display: 32-34 ms is even. 15-17 ms followed by 50-54 ms is jitter (a frame shown one refresh late, the average rate is unchanged). 66 ms or more is a skip (a camera frame never shown). Skips and dropped frames are the stutter measures; even % shows how regular the motion is.
+- Run 3 per phone for 30 s each. On the Flutter and React Native apps, check which layer is chosen: it must be the camera preview layer, not the app's UI layer.
 
 ## 10. Device preconditions
 
