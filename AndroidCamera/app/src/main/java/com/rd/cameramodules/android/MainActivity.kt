@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Range
 import android.util.Size
 import android.view.Gravity
 import android.view.View
@@ -125,6 +126,8 @@ class MainActivity : ComponentActivity() {
             val provider = providerFuture.get()
 
             val preview = Preview.Builder()
+                // Fixed 30 fps so auto-exposure cannot lower the frame rate in dim light (spec section 5).
+                .setTargetFrameRate(TARGET_FPS)
                 .setResolutionSelector(
                     ResolutionSelector.Builder()
                         .setAspectRatioStrategy(
@@ -173,5 +176,10 @@ class MainActivity : ComponentActivity() {
                 BenchLog.event("error", "msg" to exception.imageCaptureError)
             }
         })
+    }
+
+    private companion object {
+        /** Supported as a fixed range on both test phones' back cameras. */
+        val TARGET_FPS = Range(30, 30)
     }
 }

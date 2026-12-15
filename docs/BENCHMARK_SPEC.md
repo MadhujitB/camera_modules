@@ -62,6 +62,7 @@ Only the Camera screen is benchmarked. The harness launches it directly, skippin
 | Target resolution | 4000x3000 (12 MP). Verified on the M21 (the first 3264x2448 target resolved to 4000x3000 there). Still to confirm on the Pixel 8 and against Flutter preset behavior in Tasks 5/7 |
 | Capture mode | Library default. CameraX has no "balanced" mode; its default is `CAPTURE_MODE_MINIMIZE_LATENCY`, and the Flutter and VisionCamera Android layers sit on CameraX defaults. Do not set a different mode in any app |
 | JPEG quality | 95 where configurable, otherwise library default (record it) |
+| Frame rate | Fixed 30-30 fps. Native: CameraX `Preview.Builder.setTargetFrameRate(Range(30, 30))`. Flutter: `camera` plugin fps setting. React Native: VisionCamera `fps={30}`. Both phones' back cameras list 30-30 as supported. Without it, CameraX used 15-30 and the M21 preview ran at about 25 fps in room light |
 | Flash | Off |
 | Orientation | Portrait locked |
 | Output | App-specific external files dir, file name `bench_<epochMillis>.jpg` |
